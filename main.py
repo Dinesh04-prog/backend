@@ -168,30 +168,61 @@ OWNER = '917350614455'
 DB_PATH = os.environ.get('ORDER_DB', 'orders.sqlite3')
 
 
+class ShopCatalog(dict):
+    """Search the listener snapshot, then re-read selected items once per request."""
+    def __init__(self, inventory, ids):
+        super().__init__(inventory.rows)
+        self.inventory = inventory
+        self.checked = set()
+        if ids:
+            self.refresh(ids)
+
+    def refresh(self, ids):
+        pending = set(ids) - self.checked
+        if not pending:
+            return
+        refs = [self.inventory.collection.document(uid) for uid in pending]
+        for doc in self.inventory.source.get_all(refs):
+            row = doc.to_dict() if doc.exists else None
+            if row and not row.get('deleted'):
+                self[doc.id] = row
+            else:
+                self.pop(doc.id, None)
+            self.checked.add(doc.id)
+        if pending - self.checked:
+            raise RuntimeError('Incomplete shop price read')
+
+    def get(self, uid, default=None):
+        if uid:
+            self.refresh([uid])
+        return super().get(uid, default)
+
+
 class Inventory:
     def __init__(self):
+        shop = os.environ.get('FIREBASE_SHOP_ID', '').strip()
+        if not shop or '/' in shop or shop in ('.','..'):
+            raise RuntimeError('Set FIREBASE_SHOP_ID to the shop document ID')
         self.source = firestore.Client(project=os.environ['FIREBASE_PROJECT_ID'])
-        self.collection = self.source.collection('inventory')
+        self.collection = self.source.collection('shops').document(shop).collection('inventory')
         self.ready = threading.Event()
         self.rows = {}
         self.watch = self.collection.on_snapshot(self.update)
 
     def update(self, docs, changes, read_time):
-        self.rows = {d.id: d.to_dict() for d in docs}
+        rows = {}
+        for doc in docs:
+            row = doc.to_dict()
+            if row and not row.get('deleted'):
+                rows[doc.id] = row
+        self.rows = rows
+        log.info('Shop inventory synced: %d active products', len(rows))
         self.ready.set()
 
     def catalog(self, ids=None):
         if not self.ready.wait(15) or not self.rows:
-            raise RuntimeError('Inventory unavailable')
-        rows = self.rows.copy()
-        if ids:
-            refs = [self.collection.document(i) for i in set(ids)]
-            for doc in self.source.get_all(refs):
-                if doc.exists:
-                    rows[doc.id] = doc.to_dict()
-                else:
-                    rows.pop(doc.id, None)
-        return rows
+            raise RuntimeError('Shop inventory empty or unavailable. Check FIREBASE_SHOP_ID and POS sync.')
+        return ShopCatalog(self, ids)
 
 
 @lru_cache(maxsize=1)
@@ -288,3 +319,4 @@ def handle_message(msg):
         except Exception:
             log.exception('Message processing failed')
             send_text(sender, FALLBACK_MESSAGE)
+
