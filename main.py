@@ -51,13 +51,14 @@ You cannot see prices or stock, so do not state any total or availability; say t
 
 gemini = genai.Client(
     api_key=GEMINI_API_KEY,
-    http_options=types.HttpOptions(timeout=20_000),   # milliseconds
+    http_options=types.HttpOptions(api_version="v1beta", timeout=20_000),   # timeout in milliseconds
 )
+# Gemini 3.x notes: do NOT send temperature/top_p/top_k (deprecated), and use
+# thinking_level instead of thinking_budget (the old numeric setting can trigger a 400).
 GEN_CONFIG = types.GenerateContentConfig(
     system_instruction=SYSTEM_PROMPT + STYLE_RULES,
-    temperature=0.3,
     max_output_tokens=600,
-    thinking_config=types.ThinkingConfig(thinking_budget=0),  # faster, cheaper replies
+    thinking_config=types.ThinkingConfig(thinking_level="minimal"),  # fastest, cheapest replies
 )
 
 FALLBACK_MESSAGE = (
