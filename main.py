@@ -24,7 +24,7 @@ STORE_NAME = os.environ.get("STORE_NAME", "our store")
 STORE_PHONE = os.environ.get("STORE_PHONE", "")      # optional, shown in fallback message
 
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash-lite")
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("grocery-bot")
